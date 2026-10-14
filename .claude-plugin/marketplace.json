@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "devotts-reconcile-it",
+  "owner": { "name": "DevOtts", "url": "https://github.com/DevOtts" },
+  "description": "DevOtts marketplace entry for reconcile-it, the branch/worktree reconciliation companion of the *-it lifecycle family.",
+  "plugins": [
+    {
+      "name": "reconcile-it",
+      "source": "./",
+      "version": "0.1.0",
+      "description": "Scan, plan and (only after approval) apply cleanup of stray branches, remote branches and worktrees. Dispositions: delete-landed, archive-superseded, keep-in-flight, rescue-wip, review. Fail-closed gate with execution-time re-verification.",
+      "author": { "name": "DevOtts", "url": "https://github.com/DevOtts" },
+      "homepage": "https://github.com/DevOtts/reconcile-it",
+      "license": "MIT",
+      "keywords": ["git", "branches", "worktrees", "cleanup", "reconcile"]
+    }
+  ]
+}

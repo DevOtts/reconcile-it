@@ -1,0 +1,12 @@
+# Changelog
+
+All notable changes to `reconcile-it`.
+
+## [0.1.0] - 2026-10-14
+
+### Added
+- `scripts/reconcile-it.mjs`, a dependency-free Node CLI with `scan`, `plan`, `approve` and `apply --approved`.
+- Persisted state file `.do-it/reconcile/state.json` (`phase`, `inventory`, `dispositions`, `approved_at`), root resolved via `DO_IT_HOME`.
+- Fail-closed gate: `apply` without `--approved`, or with `approved_at` null, exits 2 and changes nothing.
+- Execution-time re-verification of every target before it is touched.
+- Plugin manifest, marketplace entry, `/reconcile-it` skill, node --test suite on scratch git repos.

@@ -1,0 +1,5 @@
+.do-it/
+node_modules/
+.env
+.env.*
+.DS_Store
