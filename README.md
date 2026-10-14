@@ -6,12 +6,12 @@ Take stock of a workspace that has drifted into a pile of branches, remote branc
 
 ```
 /plugin marketplace add DevOtts/reconcile-it
-/plugin install reconcile-it
+/plugin install reconcile-it@reconcile-it
 ```
 
 ## CLI
 
-Dependency-free Node (>= 18): `scripts/reconcile-it.mjs`.
+Dependency-free Node (>= 18): `plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs`.
 
 | Command | Does |
 |---|---|

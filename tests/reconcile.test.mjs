@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, realpathSync } fr
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkState } from '../scripts/reconcile-it.mjs';
+import { checkState } from '../plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'reconcile-it.mjs');
 const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -151,4 +151,14 @@ test('dirty worktree is never removed even if forced into delete-landed', () => 
   assert.equal(r.status, 0, r.stderr);
   assert.ok(existsSync(join(w.root, 'wt-dirty', 'scratch.txt')));
   assert.equal(JSON.parse(r.stdout).find((x) => x.ref.endsWith('wt-dirty')).outcome, 'skipped');
+});
+
+test('plugin copies of SKILL.md and the CLI match the root copies', () => {
+  const root = join(dirname(CLI), '..');
+  const sk = join(root, 'plugins', 'reconcile-it', 'skills', 'reconcile-it');
+  assert.equal(readFileSync(join(sk, 'SKILL.md'), 'utf8'), readFileSync(join(root, 'SKILL.md'), 'utf8'));
+  assert.equal(readFileSync(join(sk, 'scripts', 'reconcile-it.mjs'), 'utf8'), readFileSync(CLI, 'utf8'));
+  const mp = JSON.parse(readFileSync(join(root, '.claude-plugin', 'marketplace.json'), 'utf8'));
+  assert.equal(mp.plugins[0].source, './plugins/reconcile-it');
+  assert.ok(existsSync(join(root, 'plugins', 'reconcile-it', '.claude-plugin', 'plugin.json')));
 });

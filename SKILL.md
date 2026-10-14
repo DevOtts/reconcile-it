@@ -3,7 +3,7 @@ name: reconcile-it
 description: >-
   Take stock of a workspace that has drifted into a pile of local branches, remote
   branches and worktrees, then close it out safely. Backed by the persisted CLI
-  `scripts/reconcile-it.mjs` with three stages: scan (read-only inventory), plan
+  `scripts/reconcile-it.mjs` (inside this skill folder) with three stages: scan (read-only inventory), plan
   (dispositions: delete-landed, archive-superseded, keep-in-flight, rescue-wip,
   review) and apply --approved (executes, re-verifying each target at execution time;
   without --approved it exits 2 and deletes nothing). Use when the user says
@@ -21,17 +21,17 @@ separate invocations.
 
 ## Flow
 
-1. `node scripts/reconcile-it.mjs scan --repo <path> [--repo <path> ...]`
+1. `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs scan --repo <path> [--repo <path> ...]`
    Read-only. Records every local branch, remote branch and worktree. Phase `scan`.
-2. `node scripts/reconcile-it.mjs plan`
+2. `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs plan`
    Assigns each row a disposition with cited evidence. Phase `await_approval`,
    `approved_at` null.
-3. STOP. Show the user the table (`node scripts/reconcile-it.mjs plan --json` or read the
+3. STOP. Show the user the table (`node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs plan --json` or read the
    state file), grouped by disposition, with evidence. Invite corrections; edit
    `dispositions` in the state file for any the user overrides. Never approve on the
    user's behalf.
-4. After the user approves: `node scripts/reconcile-it.mjs approve` (stamps `approved_at`),
-   then `node scripts/reconcile-it.mjs apply --approved`.
+4. After the user approves: `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs approve` (stamps `approved_at`),
+   then `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs apply --approved`.
    Every target is re-verified at execution time; any that no longer verifies is skipped
    with a reason, never deleted.
 

@@ -9,4 +9,4 @@ All notable changes to `reconcile-it`.
 - Persisted state file `.do-it/reconcile/state.json` (`phase`, `inventory`, `dispositions`, `approved_at`), root resolved via `DO_IT_HOME`.
 - Fail-closed gate: `apply` without `--approved`, or with `approved_at` null, exits 2 and changes nothing.
 - Execution-time re-verification of every target before it is touched.
-- Plugin manifest, marketplace entry, `/reconcile-it` skill, node --test suite on scratch git repos.
+- Sibling layout: root marketplace, plugins/reconcile-it/ plugin, root SKILL.md. Plugin manifest, `/reconcile-it` skill, node --test suite on scratch git repos.
