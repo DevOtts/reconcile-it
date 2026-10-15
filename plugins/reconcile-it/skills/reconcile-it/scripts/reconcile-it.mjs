@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 export const PHASES = ['scan', 'plan', 'await_approval', 'apply', 'done'];
 export const ACTIONS = ['delete-landed', 'archive-superseded', 'keep-in-flight', 'rescue-wip', 'review'];
@@ -194,6 +195,50 @@ function execute(d, row) {
   return { outcome: 'deleted' };
 }
 
+// ---------- it-result/1 ----------
+const EXIT = { ok: 0, failed: 1, needs_human: 2, blocked: 3 };
+const DONE = new Set(['deleted', 'archived', 'archived-and-deleted', 'rescued']);
+
+export function buildItResult({ phase, state = null, results = [], reason = null }, { runId = randomUUID(), headSha = null } = {}) {
+  let status, verdicts = [], pending_human = [], next;
+  if (phase === 'plan') {
+    status = 'needs_human';
+    verdicts = state.dispositions.map((d) => ({ id: d.ref, verdict: 'IMPLEMENTED-NOT-VERIFIED', evidence: `${d.action}: ${d.evidence ?? ''}`.trim() }));
+    pending_human = [`approve the reconcile plan (${state.dispositions.length} disposition(s)), then run approve and apply --approved`];
+    next = 'approve';
+  } else if (phase === 'apply') {
+    status = results.some((r) => r.outcome === 'error') ? 'failed' : 'ok';
+    verdicts = results.map((r) => ({
+      id: r.ref,
+      verdict: DONE.has(r.outcome) || (r.outcome === 'kept' && r.planned === 'keep-in-flight') ? 'VERIFIED' : r.outcome === 'kept' ? 'IMPLEMENTED-NOT-VERIFIED' : 'BLOCKED',
+      evidence: r.reason ?? r.verified ?? r.outcome,
+    }));
+    next = status === 'ok' ? 'plan-waves' : 'resolve';
+  } else {
+    status = 'blocked';
+    pending_human = [reason];
+    next = 'resolve';
+  }
+  const run_verdict = status === 'ok'
+    ? (verdicts.every((v) => v.verdict === 'VERIFIED') ? 'DONE_ALL_VERIFIED' : 'DONE_WITH_RESIDUALS')
+    : 'BLOCKED';
+  return {
+    schema: 'it-result/1', stage: 'reconcile', run_id: runId, slice_id: null, version: 1, head_sha: headSha,
+    status, exit_code: EXIT[status], verdicts, run_verdict, next, pending_human,
+    artifacts: [], resume: { phase: state?.phase ?? null }, tokens: null,
+  };
+}
+
+export function writeItResult(result, home) {
+  const dir = join(home, 'results');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `reconcile-${result.run_id}.json`);
+  const tmp = `${file}.tmp-${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(result, null, 2) + '\n');
+  renameSync(tmp, file); // atomic: temp in same dir, then rename. This stage never writes the spine's state.json.
+  return file;
+}
+
 function parseArgs(argv) {
   const o = { _: [], repo: [], flags: new Set() };
   for (let i = 0; i < argv.length; i++) {
@@ -209,13 +254,22 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
   const args = parseArgs(argv);
   const cmd = args._[0];
   const json = args.flags.has('--json');
+  const wantResult = args.flags.has('--result') || !!process.env.DO_IT_HOME;
+  const emit = (info) => {
+    if (!wantResult) return;
+    try {
+      const headSha = git(process.cwd(), ['rev-parse', 'HEAD'], { allowFail: true });
+      writeItResult(buildItResult(info, { headSha }), resolveHome(process.cwd()));
+    } catch (e) { err(`reconcile-it: could not write it-result/1: ${e.message}`); }
+  };
   try {
     if (cmd === 'apply' && !args.flags.has('--approved')) {
       err('reconcile-it: apply requires --approved; nothing was changed.');
+      emit({ phase: 'gate', reason: 'apply refused: --approved missing; nothing was changed' });
       return 2;
     }
     if (!['scan', 'plan', 'approve', 'apply'].includes(cmd)) {
-      err('usage: reconcile-it <scan [--repo P]...|plan|approve|apply --approved> [--json]');
+      err('usage: reconcile-it <scan [--repo P]...|plan|approve|apply --approved> [--json] [--result]');
       return 1;
     }
     const sp = statePath(process.cwd());
@@ -232,6 +286,7 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
     if (cmd === 'plan') {
       const next = plan(state);
       writeState(sp, next);
+      emit({ phase: 'plan', state: next });
       out(json ? JSON.stringify(next.dispositions, null, 2) : next.dispositions.map((d) => `${d.action.padEnd(19)} ${d.kind.padEnd(13)} ${d.ref}  -- ${d.evidence}`).join('\n') + `\nawaiting approval; run approve, then apply --approved`);
       return 0;
     }
@@ -244,10 +299,12 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
     // apply --approved
     if (state.phase !== 'await_approval' || !state.approved_at) {
       err(`reconcile-it: apply needs phase await_approval with approved_at set (phase=${state.phase}, approved_at=${state.approved_at}); nothing was changed.`);
+      emit({ phase: 'gate', state, reason: `apply refused: needs phase await_approval with approved_at set (phase=${state.phase}); nothing was changed` });
       return 2;
     }
     const results = apply({ ...state, phase: 'apply' });
     writeState(sp, { ...state, phase: 'done', results });
+    emit({ phase: 'apply', state: { ...state, phase: 'done' }, results });
     out(json ? JSON.stringify(results, null, 2) : results.map((r) => `${r.outcome.padEnd(20)} ${r.kind.padEnd(13)} ${r.ref}${r.reason ? '  -- ' + r.reason : ''}`).join('\n'));
     return results.some((r) => r.outcome === 'error') ? 1 : 0;
   } catch (e) {
