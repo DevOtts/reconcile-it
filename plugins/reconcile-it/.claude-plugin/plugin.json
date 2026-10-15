@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "reconcile-it",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Take stock of a drifted multi-branch, multi-worktree workspace: read-only scan, evidence-based plan of dispositions, and a fail-closed apply that only runs after explicit approval and re-verifies every target at execution time.",
   "author": { "name": "DevOtts", "url": "https://github.com/DevOtts" },
   "homepage": "https://github.com/DevOtts/reconcile-it",

@@ -160,3 +160,79 @@ test('plugin layout matches the sibling pattern', () => {
   assert.ok(existsSync(join(root, 'plugins', 'reconcile-it', '.claude-plugin', 'plugin.json')));
   assert.ok(existsSync(join(root, 'plugins', 'reconcile-it', 'skills', 'reconcile-it', 'SKILL.md')));
 });
+
+// ---------- it-result/1 ----------
+import { readdirSync } from 'node:fs';
+import { buildItResult, writeItResult, resolveHome } from '../plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs';
+const FIELDS = ['schema', 'stage', 'run_id', 'slice_id', 'version', 'head_sha', 'status', 'exit_code', 'verdicts', 'run_verdict', 'next', 'pending_human', 'artifacts', 'resume', 'tokens'];
+const results = (w) => readdirSync(join(w.home, 'results')).filter((f) => /^reconcile-.+\.json$/.test(f)).map((f) => JSON.parse(readFileSync(join(w.home, 'results', f), 'utf8')));
+
+test('it-result/1: plan writes needs_human with all fields and no temp files', () => {
+  const w = world();
+  w.run('scan');
+  assert.ok(!existsSync(join(w.home, 'results')), 'scan writes no result');
+  assert.equal(w.run('plan').status, 0);
+  const [r] = results(w);
+  assert.deepEqual(Object.keys(r), FIELDS);
+  assert.equal(r.schema, 'it-result/1');
+  assert.equal(r.stage, 'reconcile');
+  assert.equal(r.status, 'needs_human');
+  assert.equal(r.exit_code, 2);
+  assert.ok(r.pending_human.length === 1 && r.verdicts.length > 0);
+  assert.match(r.head_sha, /^[0-9a-f]{40}$/);
+  assert.ok(readdirSync(join(w.home, 'results')).every((f) => !f.includes('.tmp-')));
+  assert.equal(w.state().phase, 'await_approval', 'result write never touches the state contract');
+});
+
+test('it-result/1: apply --approved writes ok result with verdicts', () => {
+  const w = world();
+  w.run('scan'); w.run('plan'); w.run('approve');
+  assert.equal(w.run('apply', '--approved').status, 0);
+  const done = results(w).find((r) => r.status === 'ok');
+  assert.ok(done);
+  assert.equal(done.exit_code, 0);
+  assert.equal(done.next, 'plan-waves');
+  assert.ok(['VERIFIED', 'IMPLEMENTED-NOT-VERIFIED', 'BLOCKED'].includes(done.verdicts[0].verdict));
+  assert.ok(done.verdicts.some((v) => v.verdict === 'VERIFIED'));
+  assert.ok(['DONE_ALL_VERIFIED', 'DONE_WITH_RESIDUALS'].includes(done.run_verdict));
+});
+
+test('it-result/1: refused apply writes blocked/3 while the CLI still exits 2', () => {
+  const w = world();
+  w.run('scan'); w.run('plan');
+  assert.equal(w.run('apply', '--approved').status, 2);
+  const blocked = results(w).find((r) => r.status === 'blocked');
+  assert.ok(blocked);
+  assert.equal(blocked.exit_code, 3);
+  assert.equal(blocked.run_verdict, 'BLOCKED');
+  assert.match(blocked.pending_human[0], /refused/);
+});
+
+test('it-result/1: pure builders map statuses and write atomically', () => {
+  const failed = buildItResult({ phase: 'apply', state: { phase: 'done' }, results: [{ ref: 'a', outcome: 'error', reason: 'boom' }] }, { runId: 'r1' });
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.exit_code, 1);
+  assert.equal(failed.run_verdict, 'BLOCKED');
+  assert.equal(failed.verdicts[0].verdict, 'BLOCKED');
+  const resid = buildItResult({ phase: 'apply', state: { phase: 'done' }, results: [{ ref: 'a', outcome: 'deleted' }, { ref: 'b', outcome: 'kept', planned: 'review' }] }, { runId: 'r2' });
+  assert.equal(resid.run_verdict, 'DONE_WITH_RESIDUALS');
+  const home = mkdtempSync(join(tmpdir(), 'rec-res-'));
+  const file = writeItResult(resid, home);
+  assert.equal(file, join(home, 'results', 'reconcile-r2.json'));
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), resid);
+  assert.deepEqual(readdirSync(join(home, 'results')), ['reconcile-r2.json']);
+});
+
+test('it-result/1: DO_IT_HOME resolution; --result writes without DO_IT_HOME in a main checkout', () => {
+  const w = world();
+  assert.equal(resolveHome(w.repo), join(realpathSync(w.repo), '.do-it'));
+  const env = { ...process.env }; delete env.DO_IT_HOME;
+  w.run('scan');
+  const wt = join(w.root, 'wt-clean');
+  const r = spawnSync('node', [CLI, 'scan', '--repo', w.repo], { cwd: wt, encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(realpathSync(w.repo), '.do-it', 'reconcile', 'state.json')), 'linked worktree resolves to main checkout .do-it');
+  const p = spawnSync('node', [CLI, 'plan', '--result'], { cwd: wt, encoding: 'utf8', env });
+  assert.equal(p.status, 0, p.stderr);
+  assert.ok(readdirSync(join(realpathSync(w.repo), '.do-it', 'results')).some((f) => f.startsWith('reconcile-')));
+});
