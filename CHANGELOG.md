@@ -2,6 +2,14 @@
 
 All notable changes to `reconcile-it`.
 
+## [1.0.1] - 2026-11-06
+
+### Removed
+- Duplicate root `scripts/reconcile-it.mjs`. It was byte-identical to `plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs`, which is the only copy now (the package `bin`, tests and SKILL.md all point there).
+
+### Changed
+- Version bumped to 1.0.1 in `package.json`, `.claude-plugin/marketplace.json` and `plugins/reconcile-it/.claude-plugin/plugin.json`.
+
 ## [0.1.0] - 2026-10-14
 
 ### Added
