@@ -7,7 +7,7 @@
     {
       "name": "reconcile-it",
       "source": "./plugins/reconcile-it",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Scan, plan and (only after approval) apply cleanup of stray branches, remote branches and worktrees. Dispositions: delete-landed, archive-superseded, keep-in-flight, rescue-wip, review. Fail-closed gate with execution-time re-verification.",
       "author": { "name": "DevOtts", "url": "https://github.com/DevOtts" },
       "homepage": "https://github.com/DevOtts/reconcile-it",
