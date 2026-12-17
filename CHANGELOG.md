@@ -2,6 +2,18 @@
 
 All notable changes to `reconcile-it`.
 
+## [1.1.0] - 2026-12-17
+
+### Added
+- Public release. Marketing README (why, install, how it works, family, security), flow diagram `assets/reconcile-it-flow.svg`.
+- `menu-visibility` SessionStart hook (plugin and repo-root `hooks/hooks.json`), byte-identical to the family copy: with the do-it conductor installed and enabled, `/reconcile-it` hides itself from the slash menu and is offered as `/do-it:reconcile`; standalone installs keep it. Override with `IT_COMPANION_MENU=show|hide`.
+- Menu-visibility tests (`tests/menu-visibility.test.mjs`) run by `npm test`; hygiene tests for hook wiring, SKILL.md attribution and absolute-path leaks.
+- `SKILL.md` documents phase 5 (plan what is left into waves with kickoff prompts) and credits DevOtts in frontmatter.
+- `package.json` `repository`, `homepage`, `author`.
+
+### Changed
+- Version bumped to 1.1.0 in `package.json`, `.claude-plugin/marketplace.json` and `plugins/reconcile-it/.claude-plugin/plugin.json`.
+
 ## [1.0.1] - 2026-11-06
 
 ### Removed
