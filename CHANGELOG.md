@@ -14,9 +14,13 @@ All notable changes to `reconcile-it`.
 - `foreign` rows: worktrees or rows outside the boundary are listed with a reason, get disposition `review` with `foreign: true`, and are never actionable. No git command runs inside a foreign path.
 - `plan` and `apply` recompute the boundary for every row from its paths (a stored `foreign` flag is never trusted), and refuse a state whose `workspace_root` is outside the current workspace. `apply` skips any out-of-bounds row with a reason; remote-branch deletion runs only for repos inside the boundary.
 - `tests/boundary.test.mjs`: sibling workspace, prefix-sibling, symlink escape, foreign worktree, tampered state, `CLAUDE_PROJECT_DIR` default, multi-repo discovery.
+- `scan` refuses when the boundary is unconfirmed: the current folder is not a repo and `CLAUDE_PROJECT_DIR` is unset (a session started above the workspace), or the root would be the home directory or `/`. It lists the candidate repos and asks for `--workspace <dir>`.
+- `scan` prints the boundary root and the exact repo list it inventoried; the state file records `workspace_source` and `repos`. SKILL.md has the model show that list and get the user's confirmation before `plan`.
+- Incident test: an outer workspace that is itself a git repo with nested service repos and a sibling workspace next to it, run from a nested repo and from the outer root.
 - SKILL.md "Scope" section; README Security section states the scope guarantee.
 
 ### Changed
+- `scan --json` now prints `{ workspace_root, workspace_source, repos, inventory }` instead of the bare inventory array.
 - A state file without `workspace_root` (written by 1.1.0 or earlier) is refused by `plan`, `approve` and `apply` with exit 2 and a request to re-run `scan`: its scope cannot be proven.
 - Version bumped to 1.1.1 in `package.json`, `.claude-plugin/marketplace.json` and `plugins/reconcile-it/.claude-plugin/plugin.json`.
 

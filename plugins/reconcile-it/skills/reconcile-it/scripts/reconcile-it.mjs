@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 
 export const PHASES = ['scan', 'plan', 'await_approval', 'apply', 'done'];
 export const ACTIONS = ['delete-landed', 'archive-superseded', 'keep-in-flight', 'rescue-wip', 'review'];
@@ -78,6 +79,19 @@ export function resolveWorkspace({ workspace = null, cwd = process.cwd(), env = 
   const main = mainCheckout(cwd);
   if (main) return { root: main, source: 'git' };
   return pick(cwd, 'cwd');
+}
+
+// An implicit boundary is unconfirmed when nothing says where the workspace is: cwd is
+// not a repo and CLAUDE_PROJECT_DIR is unset (the session may have started ABOVE the
+// workspace, e.g. a folder holding several workspaces), or it is the home dir or `/`.
+// scan then refuses and lists what it would have scanned; the user picks --workspace.
+export function unconfirmedBoundary(ws) {
+  if (ws.source === '--workspace') return null;
+  if (ws.source === 'cwd') return 'the current folder is not a git repo and CLAUDE_PROJECT_DIR is unset, so the workspace may be a sub-folder of it';
+  let home = null;
+  try { home = realpathSync(homedir()); } catch { /* no home */ }
+  if (ws.root === home || dirname(ws.root) === ws.root) return `the boundary ${ws.root} is the home directory or the filesystem root`;
+  return null;
 }
 
 const SKIP_DIRS = new Set(['node_modules']);
@@ -381,6 +395,14 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
     }
     const sp = statePath(process.cwd());
     if (cmd === 'scan') {
+      const unsure = unconfirmedBoundary(ws);
+      if (unsure) {
+        const seen = discoverRepos(ws.root);
+        err(`reconcile-it: refusing to scan: ${unsure}.\n` +
+          `Candidate repos under ${ws.root} (${seen.length}):\n${seen.map((r) => `  - ${r}`).join('\n') || '  (none)'}\n` +
+          'Ask the user which folder is the workspace, then re-run scan with --workspace <dir>. Nothing was changed.');
+        return 2;
+      }
       // Validate every repo before scanning anything; a refusal writes nothing.
       let repos;
       if (args.repo.length) {
@@ -414,10 +436,13 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
           if (!repos.length) { err(`reconcile-it: no git repositories found under workspace ${ws.root}; nothing was changed.`); return 2; }
         }
       }
-      const state = { phase: 'scan', workspace_root: ws.root, inventory: scan(repos, ws.root), dispositions: [], approved_at: null };
+      const state = { phase: 'scan', workspace_root: ws.root, workspace_source: ws.source, repos, inventory: scan(repos, ws.root), dispositions: [], approved_at: null };
       writeState(sp, state);
       const foreign = state.inventory.filter((r) => r.foreign).length;
-      out(json ? JSON.stringify(state.inventory, null, 2) : state.inventory.map((r) => `${r.kind.padEnd(13)} ${r.ref}  (${r.repo})${r.foreign ? `  [foreign: ${r.foreign_reason}]` : ''}`).join('\n') + `\n${state.inventory.length} row(s)${foreign ? `, ${foreign} foreign (never actionable)` : ''}; workspace: ${ws.root}; state: ${sp}`);
+      const header = `workspace: ${ws.root} (from ${ws.source})\nrepos (${repos.length}):\n${repos.map((r) => `  - ${r}`).join('\n')}\n`;
+      out(json
+        ? JSON.stringify({ workspace_root: ws.root, workspace_source: ws.source, repos, inventory: state.inventory }, null, 2)
+        : header + state.inventory.map((r) => `${r.kind.padEnd(13)} ${r.ref}  (${r.repo})${r.foreign ? `  [foreign: ${r.foreign_reason}]` : ''}`).join('\n') + `\n${state.inventory.length} row(s)${foreign ? `, ${foreign} foreign (never actionable)` : ''}; state: ${sp}\nConfirm the workspace and repo list with the user before running plan.`);
       return 0;
     }
     const state = readState(sp);

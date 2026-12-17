@@ -146,7 +146,12 @@ only file it writes is `.do-it/reconcile/state.json`.
 **Scope guarantee (1.1.1).** reconcile-it never inventories, plans or deletes anything
 outside the workspace the session is in. The boundary root is `--workspace <dir>`, else
 `CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder when
-it is not a repo (a folder holding several repos). Every `--repo` is resolved with
+it is not a repo (a folder holding several repos). When nothing says where the
+workspace is (not a repo and no `CLAUDE_PROJECT_DIR`, e.g. a session started in a folder
+above several workspaces), or the root would be the home directory or `/`, `scan`
+refuses, lists the candidate repos and asks for `--workspace <dir>`. `scan` always prints
+the boundary root and the exact repo list, and the skill confirms both with you before
+`plan`. Every `--repo` is resolved with
 realpath and checked by path segment, so a sibling workspace, a symlink or `..` cannot
 get out (`/ws/app2` is not inside `/ws/app`); an out-of-bounds `--repo` exits 2 and
 writes nothing. Worktrees that live outside the boundary are recorded as `foreign` rows:
@@ -162,6 +167,7 @@ Dependency-free Node (>= 18): `plugins/reconcile-it/skills/reconcile-it/scripts/
 | Command | Does |
 |---|---|
 | `scan [--repo P]... [--json]` | Read-only inventory of local branches, remote-only branches and worktrees. Writes only the state file. Every `--repo` must be inside the workspace boundary (else exit 2). |
+| `scan --json` | Prints `{ workspace_root, workspace_source, repos, inventory }` (since 1.1.1; was the bare inventory array). |
 | `scan --all` | Same, for every repo under the boundary root (root, children, grandchildren; skips dot-dirs, `node_modules`, symlinks). The default when run from a folder that holds repos but is not one. |
 | `plan [--json]` | Assigns each row a disposition with evidence. Phase becomes `await_approval`. |
 | `approve` | Stamps `approved_at`. Run it only after the human has read the plan. |
