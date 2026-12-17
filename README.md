@@ -143,16 +143,41 @@ a rescue ref when one is needed, and a plain (non-force) `push --delete` for a r
 branch you approved as `delete-landed`. It stores no credentials. Besides git refs, the
 only file it writes is `.do-it/reconcile/state.json`.
 
+**Scope guarantee (1.1.1).** reconcile-it never inventories, plans or deletes anything
+outside the workspace the session is in. The boundary root is `--workspace <dir>`, else
+`CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder when
+it is not a repo (a folder holding several repos). A root that is too wide to be one
+workspace is refused with `ROOT_TOO_WIDE` (exit 2, nothing written), whatever its
+source: the filesystem root, your home directory or an ancestor of it, or a folder
+holding several workspaces (two or more child folders that are not repos but contain
+repos, e.g. `~/Workspace` holding `wsA/` and `wsB/`; skipped when the root is itself a git repo, so a repo grouping nested repos under `services/` and `libs/` is fine). The skill then asks you which
+workspace to use; `--allow-wide` gets past the check only after you confirm. When nothing
+says where the workspace is (not a repo and no `CLAUDE_PROJECT_DIR`), `scan` also
+refuses, lists the candidate repos and asks for `--workspace <dir>`. `scan` always prints
+the boundary root and the exact repo list, and the skill confirms both with you before
+`plan`. Every `--repo` is resolved with
+realpath and checked by path segment, so a sibling workspace, a symlink or `..` cannot
+get out (`/ws/app2` is not inside `/ws/app`); an out-of-bounds `--repo` exits 2 and
+writes nothing. Worktrees that live outside the boundary are recorded as `foreign` rows:
+listed with the reason, never actionable. `plan` and `apply` re-check every row against
+the recorded `workspace_root`, and refuse a state whose root is wider than the current
+workspace, so a hand-edited state file cannot widen the scope. Remote-branch deletion
+(`git push origin --delete`) only ever runs for a repo inside the boundary.
+
 ## CLI reference
 
 Dependency-free Node (>= 18): `plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs`.
 
 | Command | Does |
 |---|---|
-| `scan [--repo P]... [--json]` | Read-only inventory of local branches, remote-only branches and worktrees. Writes only the state file. |
+| `scan [--repo P]... [--json]` | Read-only inventory of local branches, remote-only branches and worktrees. Writes only the state file. Every `--repo` must be inside the workspace boundary (else exit 2). |
+| `scan --json` | Prints `{ workspace_root, workspace_source, repos, inventory }` (since 1.1.1; was the bare inventory array). |
+| `scan --all` | Same, for every repo under the boundary root (root, children, grandchildren; skips dot-dirs, `node_modules`, symlinks). The default when run from a folder that holds repos but is not one. |
 | `plan [--json]` | Assigns each row a disposition with evidence. Phase becomes `await_approval`. |
 | `approve` | Stamps `approved_at`. Run it only after the human has read the plan. |
 | `apply --approved` | Executes. Re-verifies each target at execution time and skips any that changed. |
+
+`scan --allow-wide` accepts a root that would otherwise be refused as `ROOT_TOO_WIDE`; use it only after the user confirms. Every command accepts `--workspace <dir>` to set the boundary root explicitly (default: `CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder).
 
 Exit codes: 0 ok, 1 error, 2 gate refused (nothing changed). `apply` without `--approved` exits 2 and deletes nothing.
 
@@ -161,8 +186,11 @@ Exit codes: 0 ok, 1 error, 2 gate refused (nothing changed). `apply` without `--
 `.do-it/reconcile/state.json`, rooted at `DO_IT_HOME` if set, else the main checkout's `.do-it`.
 
 ```json
-{ "phase": "await_approval", "inventory": [], "dispositions": [], "approved_at": null }
+{ "phase": "await_approval", "workspace_root": "/ws", "inventory": [], "dispositions": [], "approved_at": null }
 ```
+
+`workspace_root` (since 1.1.1) is the boundary the scan was taken in. A state without it
+predates the boundary: `plan`, `approve` and `apply` refuse it with exit 2; run `scan` again.
 
 Required keys: `phase`, `inventory`, `dispositions`, `approved_at`. A state with `approved_at` null cannot reach phase `apply`; the CLI refuses to load or write one.
 
