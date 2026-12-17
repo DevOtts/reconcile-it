@@ -98,13 +98,17 @@ const subdirs = (d) => { try { return readdirSync(d, { withFileTypes: true }).fi
 
 // Why a boundary root is too wide to be one workspace, or null (same rule as do-it's
 // scripts/reconcile.mjs): the filesystem root; the home directory or an ancestor of it;
-// or a folder holding several workspaces (two or more child dirs that are not repos
-// themselves but contain repos). Applies to every source, --workspace included;
+// or a folder holding several workspaces (two or more child dirs, other than
+// node_modules, that are not repos themselves but contain repos), unless the root is
+// itself a git repo. Applies to every source, --workspace included;
 // only --allow-wide, after the user confirms, gets past it.
 export function wideRootReason(root, home = homedir()) {
   const r = realpathLoose(root);
   if (dirname(r) === r) return `the boundary ${r} is the filesystem root`;
   if (home && isInside(r, home)) return `the boundary ${r} is the home directory or one of its ancestors`;
+  // A root that is itself a git repo is one workspace, however it groups nested repos
+  // (services/, libs/). Folders of workspaces are never repos.
+  if (existsSync(join(r, '.git'))) return null;
   const nested = subdirs(r).filter((d) => !SKIP_DIRS.has(basename(d)) && !hasGitDir(d) && subdirs(d).some(hasGitDir));
   if (nested.length >= 2) return `the boundary ${r} holds several workspaces (${nested.map((d) => basename(d)).join(', ')})`;
   return null;

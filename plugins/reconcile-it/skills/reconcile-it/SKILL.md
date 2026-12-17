@@ -29,8 +29,9 @@ in the state file as `workspace_root`.
 
 - `ROOT_TOO_WIDE`: if the boundary root is the filesystem root, the home directory or
   an ancestor of it, or a folder holding several workspaces (two or more child folders
-  that are not repos but contain repos, e.g. `~/Workspace` holding `wsA/` and `wsB/`),
-  `scan` refuses with exit 2, writes nothing and lists the candidate repos. This applies
+  that are not repos but contain repos, e.g. `~/Workspace` holding `wsA/` and `wsB/`;
+  this last rule is skipped when the root is itself a git repo, and `node_modules`
+  never counts), `scan` refuses with exit 2, writes nothing and lists the candidate repos. This applies
   even when the root came from `CLAUDE_PROJECT_DIR` or `--workspace`. Ask the user which
   workspace to use and re-run `scan --workspace <that dir>`. Pass `--allow-wide` only
   after the user explicitly confirms they want the whole wide root.
