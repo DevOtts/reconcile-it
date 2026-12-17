@@ -51,7 +51,16 @@ separate invocations.
 - Exit 2 means the gate refused; nothing was changed.
 - A squash merge makes patch-ids lie; the planner confirms by file content, and
   anything unproven is `review`, not a guess.
-- Plan the remaining work into waves with `/plan-it` and `/next-session-prompt` where available.
+
+## Phase 5: plan what is left
+
+After `apply`, the CLI is done; this phase is model-led. Take the rows left as
+`keep-in-flight`, `rescue-wip` and `review`, plus any backlog the user names, and group
+them into waves: by category, by dependency, and by exclusive-resource contention
+(two items that need the same checkout, environment or shared resource never share a
+wave). Emit one copy-paste kickoff prompt per wave. Use `/plan-it` and
+`/next-session-prompt` for the specs and prompts where they are available. Planning
+changes nothing in any repo.
 
 ---
 _Authored by [DevOtts](https://github.com/DevOtts)._
