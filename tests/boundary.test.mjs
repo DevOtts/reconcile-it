@@ -39,9 +39,9 @@ function universe() {
   const r2 = makeRepo(join(wsB, 'repo2'));
   const home = join(x, 'home');
   const run = (cwd, args, extraEnv = {}) => {
-    const env = { ...process.env, DO_IT_HOME: home, ...extraEnv };
-    delete env.CLAUDE_PROJECT_DIR;
-    if (extraEnv.CLAUDE_PROJECT_DIR) env.CLAUDE_PROJECT_DIR = extraEnv.CLAUDE_PROJECT_DIR;
+    // Default: a session opened in wsA. Pass CLAUDE_PROJECT_DIR: null to simulate it unset.
+    const env = { ...process.env, DO_IT_HOME: home, CLAUDE_PROJECT_DIR: wsA, ...extraEnv };
+    if (env.CLAUDE_PROJECT_DIR === null) delete env.CLAUDE_PROJECT_DIR;
     return spawnSync('node', [CLI, ...args], { cwd, encoding: 'utf8', env });
   };
   const sp = join(home, 'reconcile', 'state.json');
@@ -68,8 +68,8 @@ test('sibling workspace: scanning from wsA with --repo wsB/repo2 exits 2 and wri
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, /outside workspace/);
   }
-  // from inside a repo of wsA too (boundary = that repo)
-  assert.equal(u.run(u.r1.dir, ['scan', '--repo', u.r2.dir]).status, 2);
+  // from inside a repo of wsA too, with CLAUDE_PROJECT_DIR unset (boundary = that repo)
+  assert.equal(u.run(u.r1.dir, ['scan', '--repo', u.r2.dir], { CLAUDE_PROJECT_DIR: null }).status, 2);
   // one bad repo among good ones refuses the whole scan
   assert.equal(u.run(u.wsA, ['scan', '--repo', u.r1.dir, '--repo', u.r2.dir]).status, 2);
   assert.equal(existsSync(u.home), false, 'no state file and no it-result written');
@@ -79,7 +79,7 @@ test('prefix-sibling: root ws/app does not contain ws/app2', () => {
   const x = realpathSync(mkdtempSync(join(tmpdir(), 'reconcile-prefix-')));
   const app = makeRepo(join(x, 'ws', 'app')); const app2 = makeRepo(join(x, 'ws', 'app2'));
   const home = join(x, 'home');
-  const env = { ...process.env, DO_IT_HOME: home }; delete env.CLAUDE_PROJECT_DIR;
+  const env = { ...process.env, DO_IT_HOME: home, CLAUDE_PROJECT_DIR: x };
   const run = (...a) => spawnSync('node', [CLI, ...a], { cwd: x, encoding: 'utf8', env });
   assert.equal(run('scan', '--workspace', app.dir, '--repo', app2.dir).status, 2);
   assert.equal(existsSync(home), false);
@@ -213,5 +213,111 @@ test('multi-repo root discovery finds repos only under the root, depth-limited',
   assert.equal(all.status, 0, all.stderr);
   // an empty root refuses
   const empty = join(u.x, 'empty'); mkdirSync(empty);
-  assert.equal(u.run(empty, ['scan']).status, 2);
+  assert.equal(u.run(empty, ['scan'], { CLAUDE_PROJECT_DIR: empty }).status, 2);
+});
+
+test('session started ABOVE the workspace (no CLAUDE_PROJECT_DIR) refuses and lists candidates, never scans siblings', () => {
+  const u = universe(); // x/ holds wsA and wsB
+  for (const args of [['scan'], ['scan', '--all'], ['scan', '--repo', u.r1.dir], ['scan', '--repo', u.r2.dir]]) {
+    const r = u.run(u.x, args, { CLAUDE_PROJECT_DIR: null });
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /refusing to scan: the current folder is not a git repo/);
+    assert.match(r.stderr, /re-run scan with --workspace <dir>/);
+  }
+  const r = u.run(u.x, ['scan'], { CLAUDE_PROJECT_DIR: null });
+  assert.ok(r.stderr.includes(u.r1.dir) && r.stderr.includes(u.r2.dir), 'candidates listed for the user to choose');
+  assert.equal(existsSync(u.home), false, 'nothing written');
+  // the home directory as the boundary is refused even when it comes from CLAUDE_PROJECT_DIR
+  const h = u.run(u.x, ['scan'], { CLAUDE_PROJECT_DIR: u.x, HOME: u.x });
+  assert.equal(h.status, 2);
+  assert.match(h.stderr, /home directory or the filesystem root/);
+  // once the user picks a workspace, only that workspace is scanned
+  const ok = u.run(u.x, ['scan', '--workspace', u.wsA], { CLAUDE_PROJECT_DIR: null });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(u.state().repos, [u.r1.dir]);
+});
+
+test('scan prints the boundary root and the exact repo list, human-readable and --json', () => {
+  const u = universe();
+  const r = u.run(u.wsA, ['scan']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.startsWith(`workspace: ${u.wsA} (from CLAUDE_PROJECT_DIR)\nrepos (1):\n  - ${u.r1.dir}\n`), r.stdout);
+  assert.match(r.stdout, /Confirm the workspace and repo list with the user before running plan\./);
+  const j = JSON.parse(u.run(u.wsA, ['scan', '--json']).stdout);
+  assert.equal(j.workspace_root, u.wsA);
+  assert.equal(j.workspace_source, 'CLAUDE_PROJECT_DIR');
+  assert.deepEqual(j.repos, [u.r1.dir]);
+  assert.ok(Array.isArray(j.inventory) && j.inventory.length > 0);
+  assert.deepEqual(u.state().repos, [u.r1.dir]);
+});
+
+// Incident reproduction: an outer workspace that is itself a git repo, with nested service
+// repos inside it and a sibling workspace next to it.
+test('incident: outer workspace repo with nested repos and a sibling workspace; nothing outside the outer root is scanned or planned', () => {
+  const x = realpathSync(mkdtempSync(join(tmpdir(), 'reconcile-incident-')));
+  const outer = makeRepo(join(x, 'OuterWorkspace'));
+  writeFileSync(join(outer.dir, '.gitignore'), 'services/\nweb/\n');
+  g(outer.dir, 'add', '.gitignore'); g(outer.dir, 'commit', '-q', '-m', 'ignore nested');
+  const api = makeRepo(join(outer.dir, 'services', 'api'));
+  const web = makeRepo(join(outer.dir, 'web'));
+  const sib = makeRepo(join(x, 'OtherWorkspace', 'app'));
+  // a worktree of a nested repo that lives in the sibling workspace
+  const strayWt = join(x, 'OtherWorkspace', 'api-wt');
+  g(api.dir, 'branch', 'wt/stray', 'feat/landed');
+  g(api.dir, 'worktree', 'add', '-q', strayWt, 'wt/stray');
+  const sibBefore = [branches(sib.dir), g(sib.origin, 'for-each-ref', '--format=%(refname)')];
+  let n = 0;
+  const session = (cwd, projectDir) => {
+    const home = join(x, `home-${n++}`);
+    const env = { ...process.env, DO_IT_HOME: home };
+    if (projectDir) env.CLAUDE_PROJECT_DIR = projectDir; else delete env.CLAUDE_PROJECT_DIR;
+    const run = (...a) => spawnSync('node', [CLI, ...a], { cwd, encoding: 'utf8', env });
+    const state = () => JSON.parse(readFileSync(join(home, 'reconcile', 'state.json'), 'utf8'));
+    return { run, state };
+  };
+  const assertContained = (s, root) => {
+    assert.equal(s.workspace_root, root);
+    for (const r of s.repos) assert.ok(isInside(root, r), `repo ${r} inside ${root}`);
+    for (const row of s.inventory) {
+      assert.ok(isInside(root, row.repo), `row repo ${row.repo} inside`);
+      if (row.kind === 'worktree' && !isInside(root, row.ref)) assert.equal(row.foreign, true, `${row.ref} foreign`);
+      assert.ok(!row.repo.startsWith(join(x, 'OtherWorkspace')), 'sibling never scanned');
+    }
+    for (const d of s.dispositions) {
+      if (d.kind === 'worktree' && !isInside(root, d.ref)) { assert.equal(d.action, 'review'); assert.equal(d.foreign, true); }
+    }
+  };
+
+  // 1. Session from a nested repo, with and without CLAUDE_PROJECT_DIR.
+  for (const pd of [api.dir, null]) {
+    const s = session(api.dir, pd);
+    for (const p of [outer.dir, sib.dir, join(api.dir, '..', '..', '..', 'OtherWorkspace', 'app')]) assert.equal(s.run('scan', '--repo', p).status, 2, p);
+    const r = s.run('scan', '--all');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(s.state().repos, [api.dir]);
+    assert.equal(s.run('plan').status, 0);
+    assertContained(s.state(), api.dir);
+    assert.ok(s.state().dispositions.some((d) => d.ref === strayWt && d.foreign), 'stray worktree is foreign');
+  }
+
+  // 2. Session from the outer root, with and without CLAUDE_PROJECT_DIR.
+  for (const pd of [outer.dir, null]) {
+    const s = session(outer.dir, pd);
+    assert.equal(s.run('scan', '--repo', sib.dir).status, 2);
+    const r = s.run('scan', '--all');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(s.state().repos, [api.dir, outer.dir, web.dir].sort());
+    assert.ok(!r.stdout.includes(sib.dir), 'sibling not listed');
+    assert.equal(s.run('plan').status, 0);
+    assertContained(s.state(), outer.dir);
+    // approve + apply: the stray worktree in the sibling workspace survives, in-bounds work proceeds
+    assert.equal(s.run('approve').status, 0);
+    const a = s.run('apply', '--approved', '--json');
+    assert.equal(a.status, 0, a.stderr);
+    assert.ok(existsSync(join(strayWt, 'landed.txt')), 'stray worktree untouched');
+    if (pd) assert.ok(!branches(api.dir).includes('feat/landed'), 'in-bounds landed branch deleted');
+  }
+  // 3. Session started above both workspaces with no CLAUDE_PROJECT_DIR: refused.
+  assert.equal(session(x, null).run('scan').status, 2);
+  assert.deepEqual([branches(sib.dir), g(sib.origin, 'for-each-ref', '--format=%(refname)')], sibBefore, 'sibling workspace untouched');
 });

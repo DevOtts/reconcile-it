@@ -27,6 +27,12 @@ else the main checkout of the current directory's repo; else (the current direct
 not in a repo, e.g. a folder holding several repos) the current directory. It is stored
 in the state file as `workspace_root`.
 
+- If nothing says where the workspace is (the current folder is not a repo and
+  `CLAUDE_PROJECT_DIR` is unset, e.g. a session started in a folder that holds several
+  workspaces), or the boundary would be the home directory or `/`, `scan` refuses with
+  exit 2 and lists the candidate repos. Show that list to the user, ask which folder is
+  the workspace, and re-run `scan --workspace <dir>`. Never pick one yourself.
+
 - Never pass a `--repo` from outside the workspace, not even a sibling workspace next to
   it. The CLI refuses with exit 2 and writes nothing; symlinks and `..` do not get around it.
 - Never widen the scope on your own. Only after the user explicitly says yes, run a fresh
@@ -45,15 +51,20 @@ in the state file as `workspace_root`.
    Read-only. Records every local branch, remote branch and worktree. With no `--repo`
    it scans the current repo, or, from a folder holding several repos (or with `--all`),
    every repo under the workspace root (root, children, grandchildren; skips dot-dirs,
-   `node_modules` and symlinks). Phase `scan`.
-2. `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs plan`
+   `node_modules` and symlinks). Phase `scan`. It prints the boundary root and the
+   exact list of repos it inventoried (`--json`: `workspace_root`, `workspace_source`,
+   `repos`, `inventory`).
+2. STOP. Show the user the workspace root and the repo list, and get an explicit
+   confirmation that this is the right scope before running `plan`. If it is wrong,
+   re-scan with the right `--repo` or `--workspace`; never widen it without a yes.
+3. `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs plan`
    Assigns each row a disposition with cited evidence. Phase `await_approval`,
    `approved_at` null.
-3. STOP. Show the user the table (`node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs plan --json` or read the
+4. STOP. Show the user the table (`node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs plan --json` or read the
    state file), grouped by disposition, with evidence. Invite corrections; edit
    `dispositions` in the state file for any the user overrides. Never approve on the
    user's behalf.
-4. After the user approves: `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs approve` (stamps `approved_at`),
+5. After the user approves: `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs approve` (stamps `approved_at`),
    then `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs apply --approved`.
    Every target is re-verified at execution time; any that no longer verifies is skipped
    with a reason, never deleted.
