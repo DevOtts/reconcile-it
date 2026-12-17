@@ -150,7 +150,7 @@ it is not a repo (a folder holding several repos). A root that is too wide to be
 workspace is refused with `ROOT_TOO_WIDE` (exit 2, nothing written), whatever its
 source: the filesystem root, your home directory or an ancestor of it, or a folder
 holding several workspaces (two or more child folders that are not repos but contain
-repos, e.g. `~/Workspace` holding `wsA/` and `wsB/`). The skill then asks you which
+repos, e.g. `~/Workspace` holding `wsA/` and `wsB/`; skipped when the root is itself a git repo, so a repo grouping nested repos under `services/` and `libs/` is fine). The skill then asks you which
 workspace to use; `--allow-wide` gets past the check only after you confirm. When nothing
 says where the workspace is (not a repo and no `CLAUDE_PROJECT_DIR`), `scan` also
 refuses, lists the candidate repos and asks for `--workspace <dir>`. `scan` always prints

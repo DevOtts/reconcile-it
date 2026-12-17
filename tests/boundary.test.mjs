@@ -363,3 +363,23 @@ test('--allow-wide proceeds after the user confirms a wide root', () => {
   assert.deepEqual(u.state().repos, [u.r1.dir, u.r2.dir].sort());
   assert.equal(u.run(u.x, ['plan'], { CLAUDE_PROJECT_DIR: u.x }).status, 0);
 });
+
+test('ROOT_TOO_WIDE exemption: a root that is itself a git repo may group nested repos under several folders', () => {
+  const x = realpathSync(mkdtempSync(join(tmpdir(), 'reconcile-grouped-')));
+  const outer = makeRepo(join(x, 'outer'));
+  writeFileSync(join(outer.dir, '.gitignore'), 'services/\nlibs/\n');
+  const api = makeRepo(join(outer.dir, 'services', 'api'));
+  const lib = makeRepo(join(outer.dir, 'libs', 'core'));
+  assert.equal(wideRootReason(outer.dir, '/nonexistent-home'), null, 'repo root with services/ and libs/ is one workspace');
+  // the same layout without the outer .git is a folder of workspaces
+  const plain = join(x, 'plain'); mkdirSync(join(plain, 'services'), { recursive: true }); mkdirSync(join(plain, 'libs'));
+  makeRepo(join(plain, 'services', 'a')); makeRepo(join(plain, 'libs', 'b'));
+  assert.match(wideRootReason(plain, '/nonexistent-home'), /holds several workspaces \(libs, services\)/);
+  // filesystem-root and home-ancestor rules still apply to a repo root
+  assert.match(wideRootReason(outer.dir, join(outer.dir, 'me')), /home directory or one of its ancestors/);
+  const home = join(x, 'home');
+  const env = { ...process.env, DO_IT_HOME: home, CLAUDE_PROJECT_DIR: outer.dir };
+  const r = spawnSync('node', [CLI, 'scan', '--all'], { cwd: outer.dir, encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'reconcile', 'state.json'), 'utf8')).repos, [lib.dir, outer.dir, api.dir].sort());
+});
