@@ -19,10 +19,33 @@ Inventory, recommend, gate, execute. State persists in `.do-it/reconcile/state.j
 (root from `DO_IT_HOME`, else the main checkout's `.do-it`), so the stages can run in
 separate invocations.
 
+## Scope
+
+The workspace is the boundary root, and nothing outside it is ever inventoried, planned
+or touched. The CLI resolves it, in order: `--workspace <dir>`; else `CLAUDE_PROJECT_DIR`;
+else the main checkout of the current directory's repo; else (the current directory is
+not in a repo, e.g. a folder holding several repos) the current directory. It is stored
+in the state file as `workspace_root`.
+
+- Never pass a `--repo` from outside the workspace, not even a sibling workspace next to
+  it. The CLI refuses with exit 2 and writes nothing; symlinks and `..` do not get around it.
+- Never widen the scope on your own. Only after the user explicitly says yes, run a fresh
+  `scan` with an explicit `--workspace <dir>`, and pass the same `--workspace` to `plan`,
+  `approve` and `apply`.
+- A worktree that lives outside the workspace (or any row whose path is outside it) is a
+  `foreign` row: shown with its reason, disposition fixed to `review`, never actionable.
+  `plan` and `apply` recompute this from the paths, so editing the state file cannot
+  change it.
+- A state file written before 1.1.1 has no `workspace_root`; `plan`, `approve` and
+  `apply` refuse it with exit 2. Run `scan` again.
+
 ## Flow
 
-1. `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs scan --repo <path> [--repo <path> ...]`
-   Read-only. Records every local branch, remote branch and worktree. Phase `scan`.
+1. `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs scan [--repo <path> ...]`
+   Read-only. Records every local branch, remote branch and worktree. With no `--repo`
+   it scans the current repo, or, from a folder holding several repos (or with `--all`),
+   every repo under the workspace root (root, children, grandchildren; skips dot-dirs,
+   `node_modules` and symlinks). Phase `scan`.
 2. `node ${CLAUDE_PLUGIN_ROOT}/skills/reconcile-it/scripts/reconcile-it.mjs plan`
    Assigns each row a disposition with cited evidence. Phase `await_approval`,
    `approved_at` null.
@@ -49,6 +72,7 @@ separate invocations.
 
 - No force-push, no history rewrite, no `git clean`.
 - Exit 2 means the gate refused; nothing was changed.
+- Nothing outside the workspace root is ever deleted, archived, rescued or pushed.
 - A squash merge makes patch-ids lie; the planner confirms by file content, and
   anything unproven is `review`, not a guess.
 
