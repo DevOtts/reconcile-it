@@ -146,9 +146,13 @@ only file it writes is `.do-it/reconcile/state.json`.
 **Scope guarantee (1.1.1).** reconcile-it never inventories, plans or deletes anything
 outside the workspace the session is in. The boundary root is `--workspace <dir>`, else
 `CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder when
-it is not a repo (a folder holding several repos). When nothing says where the
-workspace is (not a repo and no `CLAUDE_PROJECT_DIR`, e.g. a session started in a folder
-above several workspaces), or the root would be the home directory or `/`, `scan`
+it is not a repo (a folder holding several repos). A root that is too wide to be one
+workspace is refused with `ROOT_TOO_WIDE` (exit 2, nothing written), whatever its
+source: the filesystem root, your home directory or an ancestor of it, or a folder
+holding several workspaces (two or more child folders that are not repos but contain
+repos, e.g. `~/Workspace` holding `wsA/` and `wsB/`). The skill then asks you which
+workspace to use; `--allow-wide` gets past the check only after you confirm. When nothing
+says where the workspace is (not a repo and no `CLAUDE_PROJECT_DIR`), `scan` also
 refuses, lists the candidate repos and asks for `--workspace <dir>`. `scan` always prints
 the boundary root and the exact repo list, and the skill confirms both with you before
 `plan`. Every `--repo` is resolved with
@@ -173,7 +177,7 @@ Dependency-free Node (>= 18): `plugins/reconcile-it/skills/reconcile-it/scripts/
 | `approve` | Stamps `approved_at`. Run it only after the human has read the plan. |
 | `apply --approved` | Executes. Re-verifies each target at execution time and skips any that changed. |
 
-Every command accepts `--workspace <dir>` to set the boundary root explicitly (default: `CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder).
+`scan --allow-wide` accepts a root that would otherwise be refused as `ROOT_TOO_WIDE`; use it only after the user confirms. Every command accepts `--workspace <dir>` to set the boundary root explicitly (default: `CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder).
 
 Exit codes: 0 ok, 1 error, 2 gate refused (nothing changed). `apply` without `--approved` exits 2 and deletes nothing.
 

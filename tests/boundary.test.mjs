@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlink
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverRepos, isInside, resolveWorkspace } from '../plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs';
+import { discoverRepos, isInside, resolveWorkspace, wideRootReason } from '../plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'reconcile-it', 'skills', 'reconcile-it', 'scripts', 'reconcile-it.mjs');
 const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -221,16 +221,21 @@ test('session started ABOVE the workspace (no CLAUDE_PROJECT_DIR) refuses and li
   for (const args of [['scan'], ['scan', '--all'], ['scan', '--repo', u.r1.dir], ['scan', '--repo', u.r2.dir]]) {
     const r = u.run(u.x, args, { CLAUDE_PROJECT_DIR: null });
     assert.equal(r.status, 2, args.join(' '));
-    assert.match(r.stderr, /refusing to scan: the current folder is not a git repo/);
-    assert.match(r.stderr, /re-run scan with --workspace <dir>/);
+    assert.match(r.stderr, /ROOT_TOO_WIDE: .*holds several workspaces/);
+    assert.match(r.stderr, /re-run scan with --workspace <that dir>/);
   }
+  // a non-repo cwd that is not wide still needs confirmation when CLAUDE_PROJECT_DIR is unset
+  const one = u.run(u.wsA, ['scan'], { CLAUDE_PROJECT_DIR: null });
+  assert.equal(one.status, 2);
+  assert.match(one.stderr, /refusing to scan: the current folder is not a git repo/);
+  assert.match(one.stderr, /re-run scan with --workspace <dir>/);
   const r = u.run(u.x, ['scan'], { CLAUDE_PROJECT_DIR: null });
   assert.ok(r.stderr.includes(u.r1.dir) && r.stderr.includes(u.r2.dir), 'candidates listed for the user to choose');
   assert.equal(existsSync(u.home), false, 'nothing written');
   // the home directory as the boundary is refused even when it comes from CLAUDE_PROJECT_DIR
   const h = u.run(u.x, ['scan'], { CLAUDE_PROJECT_DIR: u.x, HOME: u.x });
   assert.equal(h.status, 2);
-  assert.match(h.stderr, /home directory or the filesystem root/);
+  assert.match(h.stderr, /ROOT_TOO_WIDE: .*home directory or one of its ancestors/);
   // once the user picks a workspace, only that workspace is scanned
   const ok = u.run(u.x, ['scan', '--workspace', u.wsA], { CLAUDE_PROJECT_DIR: null });
   assert.equal(ok.status, 0, ok.stderr);
@@ -320,4 +325,41 @@ test('incident: outer workspace repo with nested repos and a sibling workspace; 
   // 3. Session started above both workspaces with no CLAUDE_PROJECT_DIR: refused.
   assert.equal(session(x, null).run('scan').status, 2);
   assert.deepEqual([branches(sib.dir), g(sib.origin, 'for-each-ref', '--format=%(refname)')], sibBefore, 'sibling workspace untouched');
+});
+
+test('ROOT_TOO_WIDE: a folder holding several workspaces is refused, even from CLAUDE_PROJECT_DIR or --workspace', () => {
+  const u = universe(); // x/ holds wsA/repo1 and wsB/repo2
+  for (const [args, env] of [[['scan', '--all'], { CLAUDE_PROJECT_DIR: u.x }], [['scan'], { CLAUDE_PROJECT_DIR: u.x }],
+    [['scan', '--repo', u.r1.dir], { CLAUDE_PROJECT_DIR: u.x }], [['scan', '--all', '--workspace', u.x], { CLAUDE_PROJECT_DIR: null }]]) {
+    const r = u.run(u.x, args, env);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /ROOT_TOO_WIDE: the boundary .* holds several workspaces \(wsA, wsB\)/);
+    assert.match(r.stderr, /Ask the user which workspace to use/);
+  }
+  const j = u.run(u.x, ['scan', '--all', '--json'], { CLAUDE_PROJECT_DIR: u.x });
+  assert.equal(j.status, 2);
+  assert.equal(JSON.parse(j.stdout).outcome, 'ROOT_TOO_WIDE');
+  assert.equal(existsSync(u.home), false, 'nothing written');
+  // one workspace under the parent is not wide
+  assert.equal(wideRootReason(u.wsA, '/nonexistent-home'), null);
+});
+
+test('ROOT_TOO_WIDE: the home directory or an ancestor of it is refused', () => {
+  const u = universe();
+  const home = join(u.wsA, 'me'); mkdirSync(home);
+  const r = u.run(u.r1.dir, ['scan', '--all'], { HOME: home });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /ROOT_TOO_WIDE: .*home directory or one of its ancestors/);
+  assert.equal(existsSync(u.home), false);
+  assert.match(wideRootReason('/', home), /filesystem root/);
+  assert.match(wideRootReason(u.x, home), /home directory or one of its ancestors/);
+});
+
+test('--allow-wide proceeds after the user confirms a wide root', () => {
+  const u = universe();
+  const r = u.run(u.x, ['scan', '--all', '--allow-wide'], { CLAUDE_PROJECT_DIR: u.x });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(u.state().workspace_root, u.x);
+  assert.deepEqual(u.state().repos, [u.r1.dir, u.r2.dir].sort());
+  assert.equal(u.run(u.x, ['plan'], { CLAUDE_PROJECT_DIR: u.x }).status, 0);
 });

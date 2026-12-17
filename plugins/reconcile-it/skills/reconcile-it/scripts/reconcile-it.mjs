@@ -81,6 +81,8 @@ export function resolveWorkspace({ workspace = null, cwd = process.cwd(), env = 
   return pick(cwd, 'cwd');
 }
 
+const SKIP_DIRS = new Set(['node_modules']);
+
 // An implicit boundary is unconfirmed when nothing says where the workspace is: cwd is
 // not a repo and CLAUDE_PROJECT_DIR is unset (the session may have started ABOVE the
 // workspace, e.g. a folder holding several workspaces), or it is the home dir or `/`.
@@ -88,13 +90,26 @@ export function resolveWorkspace({ workspace = null, cwd = process.cwd(), env = 
 export function unconfirmedBoundary(ws) {
   if (ws.source === '--workspace') return null;
   if (ws.source === 'cwd') return 'the current folder is not a git repo and CLAUDE_PROJECT_DIR is unset, so the workspace may be a sub-folder of it';
-  let home = null;
-  try { home = realpathSync(homedir()); } catch { /* no home */ }
-  if (ws.root === home || dirname(ws.root) === ws.root) return `the boundary ${ws.root} is the home directory or the filesystem root`;
   return null;
 }
 
-const SKIP_DIRS = new Set(['node_modules']);
+const hasGitDir = (d) => { try { return statSync(join(d, '.git')).isDirectory(); } catch { return false; } };
+const subdirs = (d) => { try { return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => join(d, e.name)); } catch { return []; } };
+
+// Why a boundary root is too wide to be one workspace, or null (same rule as do-it's
+// scripts/reconcile.mjs): the filesystem root; the home directory or an ancestor of it;
+// or a folder holding several workspaces (two or more child dirs that are not repos
+// themselves but contain repos). Applies to every source, --workspace included;
+// only --allow-wide, after the user confirms, gets past it.
+export function wideRootReason(root, home = homedir()) {
+  const r = realpathLoose(root);
+  if (dirname(r) === r) return `the boundary ${r} is the filesystem root`;
+  if (home && isInside(r, home)) return `the boundary ${r} is the home directory or one of its ancestors`;
+  const nested = subdirs(r).filter((d) => !SKIP_DIRS.has(basename(d)) && !hasGitDir(d) && subdirs(d).some(hasGitDir));
+  if (nested.length >= 2) return `the boundary ${r} holds several workspaces (${nested.map((d) => basename(d)).join(', ')})`;
+  return null;
+}
+
 // Repos under root only: root, its children and grandchildren. Never walks upward and
 // never follows symlinks. Linked worktrees dedupe to their main checkout; a repo whose
 // main checkout is outside the root is skipped.
@@ -384,7 +399,7 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
       return 2;
     }
     if (!['scan', 'plan', 'approve', 'apply'].includes(cmd)) {
-      err('usage: reconcile-it <scan [--repo P]...|scan --all|plan|approve|apply --approved> [--workspace DIR] [--json] [--result]');
+      err('usage: reconcile-it <scan [--repo P]...|scan --all|plan|approve|apply --approved> [--workspace DIR] [--allow-wide] [--json] [--result]');
       return 1;
     }
     let ws;
@@ -395,6 +410,16 @@ export function main(argv, out = (s) => process.stdout.write(s + '\n'), err = (s
     }
     const sp = statePath(process.cwd());
     if (cmd === 'scan') {
+      const wide = args.flags.has('--allow-wide') ? null : wideRootReason(ws.root);
+      if (wide) {
+        const seen = discoverRepos(ws.root);
+        const msg = `ROOT_TOO_WIDE: ${wide}. Ask the user which workspace to use, then re-run scan with --workspace <that dir>. ` +
+          'Pass --allow-wide only if the user explicitly confirms this wide root. Nothing was changed.\n' +
+          `Candidate repos under ${ws.root} (${seen.length}):\n${seen.map((r) => `  - ${r}`).join('\n') || '  (none)'}`;
+        if (json) out(JSON.stringify({ outcome: 'ROOT_TOO_WIDE', workspace_root: ws.root, workspace_source: ws.source, reason: wide, message: msg }, null, 2));
+        err(`reconcile-it: ${msg}`);
+        return 2;
+      }
       const unsure = unconfirmedBoundary(ws);
       if (unsure) {
         const seen = discoverRepos(ws.root);
