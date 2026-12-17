@@ -1,4 +1,4 @@
-// T-H1-01 (H1-03): the duplicate root script is gone and the 1.1.0 version is consistent.
+// T-H1-01 (H1-03): the duplicate root script is gone and the 1.1.1 version is consistent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -14,13 +14,13 @@ test('T-H1-01 duplicate scripts/reconcile-it.mjs is removed from git and disk', 
   assert.equal(existsSync(join(ROOT, 'scripts', 'reconcile-it.mjs')), false);
 });
 
-test('T-H1-01 version 1.1.0 is consistent across manifests', () => {
+test('T-H1-01 version 1.1.1 is consistent across manifests', () => {
   const read = (p) => JSON.parse(readFileSync(join(ROOT, p), 'utf8'));
-  assert.equal(read('package.json').version, '1.1.0');
-  assert.equal(read('plugins/reconcile-it/.claude-plugin/plugin.json').version, '1.1.0');
+  assert.equal(read('package.json').version, '1.1.1');
+  assert.equal(read('plugins/reconcile-it/.claude-plugin/plugin.json').version, '1.1.1');
   const mkt = read('.claude-plugin/marketplace.json');
-  assert.equal(mkt.plugins[0].version, '1.1.0');
-  assert.match(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'), /## \[1\.1\.0\]/);
+  assert.equal(mkt.plugins[0].version, '1.1.1');
+  assert.match(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'), /## \[1\.1\.1\]/);
 });
 
 test('T-PUB-01 menu-visibility hook is wired at plugin and repo root, and both SKILL.md copies are identical and credit DevOtts', () => {
