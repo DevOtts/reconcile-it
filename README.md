@@ -143,16 +143,31 @@ a rescue ref when one is needed, and a plain (non-force) `push --delete` for a r
 branch you approved as `delete-landed`. It stores no credentials. Besides git refs, the
 only file it writes is `.do-it/reconcile/state.json`.
 
+**Scope guarantee (1.1.1).** reconcile-it never inventories, plans or deletes anything
+outside the workspace the session is in. The boundary root is `--workspace <dir>`, else
+`CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder when
+it is not a repo (a folder holding several repos). Every `--repo` is resolved with
+realpath and checked by path segment, so a sibling workspace, a symlink or `..` cannot
+get out (`/ws/app2` is not inside `/ws/app`); an out-of-bounds `--repo` exits 2 and
+writes nothing. Worktrees that live outside the boundary are recorded as `foreign` rows:
+listed with the reason, never actionable. `plan` and `apply` re-check every row against
+the recorded `workspace_root`, and refuse a state whose root is wider than the current
+workspace, so a hand-edited state file cannot widen the scope. Remote-branch deletion
+(`git push origin --delete`) only ever runs for a repo inside the boundary.
+
 ## CLI reference
 
 Dependency-free Node (>= 18): `plugins/reconcile-it/skills/reconcile-it/scripts/reconcile-it.mjs`.
 
 | Command | Does |
 |---|---|
-| `scan [--repo P]... [--json]` | Read-only inventory of local branches, remote-only branches and worktrees. Writes only the state file. |
+| `scan [--repo P]... [--json]` | Read-only inventory of local branches, remote-only branches and worktrees. Writes only the state file. Every `--repo` must be inside the workspace boundary (else exit 2). |
+| `scan --all` | Same, for every repo under the boundary root (root, children, grandchildren; skips dot-dirs, `node_modules`, symlinks). The default when run from a folder that holds repos but is not one. |
 | `plan [--json]` | Assigns each row a disposition with evidence. Phase becomes `await_approval`. |
 | `approve` | Stamps `approved_at`. Run it only after the human has read the plan. |
 | `apply --approved` | Executes. Re-verifies each target at execution time and skips any that changed. |
+
+Every command accepts `--workspace <dir>` to set the boundary root explicitly (default: `CLAUDE_PROJECT_DIR`, else the current repo's main checkout, else the current folder).
 
 Exit codes: 0 ok, 1 error, 2 gate refused (nothing changed). `apply` without `--approved` exits 2 and deletes nothing.
 
@@ -161,8 +176,11 @@ Exit codes: 0 ok, 1 error, 2 gate refused (nothing changed). `apply` without `--
 `.do-it/reconcile/state.json`, rooted at `DO_IT_HOME` if set, else the main checkout's `.do-it`.
 
 ```json
-{ "phase": "await_approval", "inventory": [], "dispositions": [], "approved_at": null }
+{ "phase": "await_approval", "workspace_root": "/ws", "inventory": [], "dispositions": [], "approved_at": null }
 ```
+
+`workspace_root` (since 1.1.1) is the boundary the scan was taken in. A state without it
+predates the boundary: `plan`, `approve` and `apply` refuse it with exit 2; run `scan` again.
 
 Required keys: `phase`, `inventory`, `dispositions`, `approved_at`. A state with `approved_at` null cannot reach phase `apply`; the CLI refuses to load or write one.
 

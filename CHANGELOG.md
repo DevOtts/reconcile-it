@@ -2,6 +2,24 @@
 
 All notable changes to `reconcile-it`.
 
+## [1.1.1] - 2026-12-17
+
+### Fixed
+- Safety: reconcile-it could inventory, plan and (after approval) delete branches and worktrees outside the workspace the session was in. `scan --repo` accepted any path, `git worktree list` could return worktrees elsewhere, and `apply` re-verified refs but not location. It now enforces a workspace boundary.
+
+### Added
+- Workspace boundary root: `--workspace <dir>`, else `CLAUDE_PROJECT_DIR`, else the main checkout of the current repo, else the current folder when it is not a repo. Recorded as `workspace_root` in the state file.
+- `scan` refuses (exit 2, nothing written) any `--repo` whose realpath, or whose repository's main checkout, is not inside the boundary. Containment is by path segment, so symlinks, `..` and prefix-siblings (`/ws/app2` vs `/ws/app`) cannot escape.
+- `scan --all`, and the default from a multi-repo folder: discovers repos only under the boundary root (root, children, grandchildren; skips dot-dirs, `node_modules`, symlinks). Never walks upward.
+- `foreign` rows: worktrees or rows outside the boundary are listed with a reason, get disposition `review` with `foreign: true`, and are never actionable. No git command runs inside a foreign path.
+- `plan` and `apply` recompute the boundary for every row from its paths (a stored `foreign` flag is never trusted), and refuse a state whose `workspace_root` is outside the current workspace. `apply` skips any out-of-bounds row with a reason; remote-branch deletion runs only for repos inside the boundary.
+- `tests/boundary.test.mjs`: sibling workspace, prefix-sibling, symlink escape, foreign worktree, tampered state, `CLAUDE_PROJECT_DIR` default, multi-repo discovery.
+- SKILL.md "Scope" section; README Security section states the scope guarantee.
+
+### Changed
+- A state file without `workspace_root` (written by 1.1.0 or earlier) is refused by `plan`, `approve` and `apply` with exit 2 and a request to re-run `scan`: its scope cannot be proven.
+- Version bumped to 1.1.1 in `package.json`, `.claude-plugin/marketplace.json` and `plugins/reconcile-it/.claude-plugin/plugin.json`.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

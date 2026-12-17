@@ -42,7 +42,7 @@ function world() {
   g(repo, 'worktree', 'add', '-q', '-b', 'wt/dirty', join(root, 'wt-dirty'), 'main');
   writeFileSync(join(root, 'wt-dirty', 'scratch.txt'), 'uncommitted\n');
   const home = join(root, 'home');
-  const run = (...args) => spawnSync('node', [CLI, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, DO_IT_HOME: home } });
+  const run = (...args) => spawnSync('node', [CLI, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, DO_IT_HOME: home, CLAUDE_PROJECT_DIR: root } });
   const state = () => JSON.parse(readFileSync(join(home, 'reconcile', 'state.json'), 'utf8'));
   return { root, repo, home, run, state, origin };
 }
@@ -226,7 +226,7 @@ test('it-result/1: pure builders map statuses and write atomically', () => {
 test('it-result/1: DO_IT_HOME resolution; --result writes without DO_IT_HOME in a main checkout', () => {
   const w = world();
   assert.equal(resolveHome(w.repo), join(realpathSync(w.repo), '.do-it'));
-  const env = { ...process.env }; delete env.DO_IT_HOME;
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: w.root }; delete env.DO_IT_HOME;
   w.run('scan');
   const wt = join(w.root, 'wt-clean');
   const r = spawnSync('node', [CLI, 'scan', '--repo', w.repo], { cwd: wt, encoding: 'utf8', env });
